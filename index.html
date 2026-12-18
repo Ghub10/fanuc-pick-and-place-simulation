@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FANUC Pick-and-Place Simulation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technician's robot cell study write-up for a hiring manager
+   IDEA the robot cell itself plus its teach pendant: arm, infeed table, pallet, and the program cursor moving line by line
+   PICTURE a side view of a yellow 6-axis arm stacking blocks, beside a pendant screen running the TP program live
+   COLOUR paper white, black ink, robot yellow, energized green, fault red; dark pendant screen
+   TYPE Archivo wide 800 titles + Archivo text; Plex Mono for TP code and register names
+   LAYOUT title and facts on top; cell scene and pendant side by side; documentation sections below with notes in the margin */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111315);--ink:light-dark(#121212,#eceae4);--mute:light-dark(#555a60,#a7abb0);--line:light-dark(#d9d9d4,#2c3034);--panel:light-dark(#f4f3ef,#191c1f);--yel:#ffd400;--yelInk:#1a1600;--on:light-dark(#14a046,#38d475);--onSoft:light-dark(#dcf3e3,#173523);--bad:light-dark(#d62828,#ff5a5a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-stretch:112%;font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:12px}
+p{margin:0 0 12px;max-width:68ch}
+code,.tag{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.92em}
+.sample{display:inline-block;margin-top:14px;padding:6px 12px;background:var(--yel);color:var(--yelInk);font-weight:600;font-size:14px;border-radius:4px}
+.top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:32px;align-items:end;border-bottom:4px solid var(--ink);padding-bottom:22px}
+.lead{font-size:18px;color:var(--mute);margin-top:12px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line)}
+.facts div{padding:10px 14px;border-bottom:1px solid var(--line)}
+.facts div:nth-child(odd){border-right:1px solid var(--line)}
+.facts div:nth-last-child(-n+2){border-bottom:0}
+.facts b{display:block;font-size:13px;color:var(--mute);font-weight:600}
+.facts span{font-weight:700}
+.stage{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:24px;margin-top:24px}
+.scene{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.scene svg{width:100%;height:auto;display:block}
+.scene svg text{font:600 13px "IBM Plex Mono",monospace;fill:var(--mute)}
+.cap{font-size:14px;color:var(--mute);margin:0 4px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl button{min-height:44px;padding:0 16px;border:2px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink);font:700 14px Archivo,sans-serif;cursor:pointer}
+.ctl button.go{background:var(--on);border-color:var(--on);color:#fff}
+.ctl button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ctl button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.ovr{display:flex;gap:0;margin-left:auto}
+.ovr button{border-radius:0;margin-left:-2px}
+.ovr button:first-child{border-radius:6px 0 0 6px;margin-left:0}
+.ovr button:last-child{border-radius:0 6px 6px 0}
+.tp{background:#1d2328;color:#e8edf1;border-radius:10px;border:6px solid #343c43;padding:12px;display:flex;flex-direction:column;gap:10px}
+.tp h3{margin:0;font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.st{padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#59636b;white-space:nowrap}
+.st.run{background:#14a046}.st.hold{background:#e0a400;color:#1a1600}.st.done{background:#2a6fdb}
+.prog{background:#0f1316;border-radius:6px;padding:6px 0;font:500 12.5px/1.6 "IBM Plex Mono",monospace;max-height:300px;overflow:auto}
+.prog div{display:grid;grid-template-columns:30px minmax(0,1fr);padding:0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.prog div.cur{background:#ffd400;color:#1a1600}
+.prog i{font-style:normal;color:#7f8a93}
+.prog div.cur i{color:#1a1600}
+.regs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.regs div{background:#273038;border-radius:5px;padding:6px 9px;font:600 12.5px "IBM Plex Mono",monospace;display:flex;justify-content:space-between;gap:6px}
+.regs div.on{background:#1f5a34}
+.regs b{color:#a9b4bc;font-weight:600}
+.sec{display:grid;grid-template-columns:minmax(0,900px);gap:32px;padding-block:28px;border-top:1px solid var(--line)}
+.why{align-self:start;background:var(--yel);color:var(--yelInk);padding:14px 16px;border-radius:6px;font-size:15px;line-height:1.45}
+.why b{display:block;margin-bottom:4px}
+ol,ul{margin:0 0 12px;padding-left:22px}
+li{margin-bottom:6px;max-width:68ch}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink);padding:8px 10px}
+td{border-bottom:1px solid var(--line);padding:8px 10px;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ok{color:var(--on);font-weight:700}.bad{color:var(--bad);font-weight:700}
+pre.code{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;font:500 13.5px/1.6 "IBM Plex Mono",monospace;overflow-x:auto;margin:0 0 12px}
+.terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px;margin-top:6px}
+.terms div{border-top:3px solid var(--ink);padding-top:8px}
+.terms b{display:block;font-family:"IBM Plex Mono",monospace;font-size:14px}
+.terms span{font-size:15px;color:var(--mute)}
+.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:12px;margin:8px 0 16px}
+.results div{border-top:4px solid var(--ink);padding-top:8px}
+.results span{display:block;font-size:clamp(28px,4vw,40px);font-weight:800;font-stretch:112%;line-height:1.1}
+.results b{font-size:14px;color:var(--mute);font-weight:600}
+.files{display:flex;flex-wrap:wrap;gap:10px}
+.files span{border:2px solid var(--ink);border-radius:6px;padding:8px 12px;font-weight:600;font-size:14px}
+.vid,.print{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px;background:#000}
+.print{background:#fff}
+.hint{font-size:14px;color:var(--mute);margin-top:8px}
+.try{margin-top:10px}
+.try button{min-height:44px;padding:0 16px;border:2px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink);font:700 14px Archivo,sans-serif;cursor:pointer}
+.try button[aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#fff}
+.try button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.prog div.del{text-decoration:line-through;opacity:.45}
+#note{min-height:1.5em;font-weight:700;color:var(--bad)}
+.check li{list-style:none;margin-left:-22px;padding-left:28px;position:relative}
+.check li::before{content:"";position:absolute;left:0;top:4px;width:16px;height:16px;border:2px solid var(--ink);border-radius:3px}
+@media (max-width:900px){.top{grid-template-columns:1fr}.stage{grid-template-columns:1fr}.sec{grid-template-columns:1fr;gap:16px}}
+@media (max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);text-align:left}.ovr{margin-left:0}}
+.back{display:inline-flex;align-items:center;gap:6px;margin-bottom:18px;color:var(--ink);font-weight:700;font-size:15px;text-decoration:none;border-bottom:2px solid var(--yel);padding-bottom:2px}
+.back:hover{border-bottom-color:var(--ink)}
+.back:focus-visible{outline:3px solid var(--yel);outline-offset:3px}
+.dl{color:var(--ink);font-weight:700}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <a class="back" href="https://www.sirnetz.com/#projects">&larr; Alejandro Abonnanzieri · Portfolio</a>
+  <div class="top">
+    <div>
+      <h1>Pick-and-Place Robot Cell</h1>
+      <p class="lead">A FANUC teach pendant program that picks blocks from an infeed table and stacks six of them on a pallet, three across and two high, using one taught place position and calculated offsets.</p>
+      <span class="sample">Interactive simulation · built with AI as a study project</span>
+    </div>
+    <div class="facts">
+      <div><b>Modeled on</b><span>FANUC LR Mate 200iD</span></div>
+      <div><b>Controller</b><span>R-30iB Mate Plus</span></div>
+      <div><b>Language</b><span>Teach pendant (TP)</span></div>
+      <div><b>Gripper</b><span>Pneumatic, 2-finger</span></div>
+      <div><b>Built with</b><span>HTML, CSS, JavaScript + AI</span></div>
+      <div><b>Next</b><span>Real robot at Davis Tech</span></div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="scene">
+      <svg id="cell" viewBox="0 0 880 470" role="img" aria-label="Side view of a robot arm moving blocks from an infeed table to a pallet"></svg>
+      <div class="ctl">
+        <button id="bStart" class="go">Cycle start</button>
+        <button id="bHold" aria-pressed="false">Hold</button>
+        <button id="bStep">Step one line</button>
+        <button id="bReset">Reset</button>
+        <div class="ovr" role="group" aria-label="Speed override">
+          <button data-o="10" aria-pressed="false">10%</button>
+          <button data-o="50" aria-pressed="false">50%</button>
+          <button data-o="100" aria-pressed="true">100%</button>
+        </div>
+      </div>
+      <p class="cap">Orange blocks are waiting, blue are stacked, the red dot is the tool center point. Try Hold, Step one line and the speed override.</p>
+      <p class="cap" id="note" aria-live="polite"></p>
+    </div>
+    <div class="tp" aria-label="Teach pendant screen">
+      <h3>PICK_PLACE <span id="st" class="st">Stopped</span></h3>
+      <div class="prog" id="prog"></div>
+      <div class="regs" id="regs"></div>
+    </div>
+  </div>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+
+<section class="sec">
+  <div>
+    <h2>Video</h2>
+    <video class="vid" src="pick-place-demo.mp4" poster="video-poster.jpg" controls muted playsinline preload="metadata"></video>
+    <p class="hint">The cell running, step mode, slow override, and the missing-WAIT bug and its fix. Recorded from the interactive simulation.</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div>
+    <h2>The task</h2>
+    <p>Blocks arrive one at a time on an infeed table. The robot waits for the part sensor, picks the block, and stacks it on a pallet for the next station: three across, two high, six per pallet.</p>
+    <p>The program finds each spot by itself. It counts parts in a register and shifts one taught place position by a calculated offset, so only one place point has to be taught.</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div>
+    <h2>Frames and taught positions</h2>
+    <p>Every position is measured in <b>user frame 1</b>, taught on the table with the three-point method, so the program follows the table instead of the robot base. <b>Tool frame 1</b> is taught with the six-point method so the tool center point sits between the gripper fingers.</p>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Position</th><th>Name</th><th>What it is</th></tr></thead>
+      <tbody id="posRows"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="sec">
+  <div>
+    <h2>The program</h2>
+    <p>The full TP program. The same code runs in the pendant at the top of this page.</p>
+    <pre class="code" id="code"></pre>
+    <div class="terms">
+      <div><b>J and L</b><span>J moves each joint the fastest way. L moves the tool in a straight line, used near parts.</span></div>
+      <div><b>FINE and CNT50</b><span>FINE stops exactly on the point. CNT50 rounds the corner to save time when exact stops don't matter.</span></div>
+      <div><b>Offset,PR[2]</b><span>Shifts the taught place point by the values in PR[2], so one taught point covers all six spots.</span></div>
+      <div><b>R[1:Count]</b><span>A register that counts parts. It sets the next offset and ends the loop at six.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div>
+    <h2>Program print</h2>
+    <img class="print" src="tp-program-print.png" alt="Printed TP program sheet: every line with a comment, positions, I/O, terms and a title block">
+    <p class="hint">The program with a comment on every line, the positions and the I/O on one sheet. <a class="dl" href="fanuc-tp-program.pdf" download>Download the PDF</a></p>
+  </div>
+</section>
+
+<section class="sec">
+  <div>
+    <h2>I/O</h2>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Signal</th><th>Name</th><th>Device</th></tr></thead>
+      <tbody>
+        <tr><td class="tag" data-l="Signal">RO[1]</td><td data-l="Name">Gripper</td><td data-l="Device">Gripper air solenoid, ON closes the fingers</td></tr>
+        <tr><td class="tag" data-l="Signal">DI[101]</td><td data-l="Name">Part present</td><td data-l="Device">Photo-eye on the infeed table</td></tr>
+        <tr><td class="tag" data-l="Signal">UI[1]</td><td data-l="Name">*IMSTP</td><td data-l="Device">Cell E-stop chain (immediate stop)</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="sec">
+  <div>
+    <h2>The most common mistake</h2>
+    <p>Lifting before the gripper has fully closed. The output turns on instantly, but the air takes a moment to close the fingers. Without a short <span class="tag">WAIT</span> after <span class="tag">RO[1]=ON</span>, the part can slip out, and the count still goes up because the program doesn't know it dropped.</p>
+    <p><b>Try it:</b> remove the WAIT and watch the next pick.</p>
+    <div class="try"><button id="tWait" aria-pressed="false">Remove the WAIT after the gripper closes</button></div>
+  </div>
+</section>
+
+<section class="sec">
+  <div>
+    <h2>Safety</h2>
+    <ul>
+      <li>Teach points in T1 mode, where the robot is limited to 250 mm/s, holding the deadman switch.</li>
+      <li>Run the first cycles at 10% override with the cell gate closed, then raise the speed.</li>
+      <li>Test the E-stop and the gate switch before each session.</li>
+      <li>Wait for the gripper to close before lifting, so the robot never moves a loose part.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec">
+  <div>
+    <h2>Next: the real robot</h2>
+    <p>This simulation is my study build. Next I'll teach and run a pick-and-place program on a real FANUC robot in the Robotics and Automation Technology program at Davis Technical College, and add that video here.</p>
+    <p>After that: a gripper sensor so the robot confirms it is holding a part, and a handshake with a PLC that tells the robot when to start.</p>
+  </div>
+</section>
+
+</div></main>
+
+<script>
+{
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+/* ---------- Positions (world mm: x right, y up; table top y=0) ---------- */
+const P={P1:{x:0,y:262,n:'Home',d:'Safe position above the cell'},P2:{x:-260,y:140,n:'Above pick',d:'Approach point over the infeed table'},P3:{x:-260,y:40,n:'Pick',d:'Fingers around the block on the infeed table'},P4:{x:220,y:170,n:'Above place',d:'Approach point over the first pallet spot'},P5:{x:220,y:40,n:'Place',d:'First pallet spot, bottom layer'}};
+document.getElementById('posRows').innerHTML=Object.entries(P).map(([k,v])=>`<tr><td class="tag" data-l="Position">${k.replace('P','P[')}]</td><td data-l="Name">${v.n}</td><td data-l="What it is">${v.d}</td></tr>`).join('');
+
+
+/* ---------- TP program ---------- */
+const L=[
+ {t:'UFRAME_NUM=1 ;',op:'set'},
+ {t:'UTOOL_NUM=1 ;',op:'set'},
+ {t:'R[1:Count]=0 ;',op:'zero'},
+ {t:'J P[1:Home] 50% FINE ;',op:'mv',k:'J',p:'P1',v:50},
+ {t:'LBL[10] ;',op:'set'},
+ {t:'WAIT DI[101:Part present]=ON ;',op:'waitdi'},
+ {t:'J P[2:Above pick] 50% CNT50 ;',op:'mv',k:'J',p:'P2',v:50},
+ {t:'L P[3:Pick] 200mm/sec FINE ;',op:'mv',k:'L',p:'P3',v:200},
+ {t:'RO[1:Gripper]=ON ;',op:'grip',g:1},
+ {t:'WAIT .50(sec) ;',op:'wait',s:.5},
+ {t:'L P[2:Above pick] 500mm/sec CNT50 ;',op:'mv',k:'L',p:'P2',v:500},
+ {t:'CALL CALC_OFFSET ;',op:'calc'},
+ {t:'J P[4:Above place] 50% CNT50 Offset,PR[2] ;',op:'mv',k:'J',p:'P4',v:50,off:1},
+ {t:'L P[5:Place] 200mm/sec FINE Offset,PR[2] ;',op:'mv',k:'L',p:'P5',v:200,off:1},
+ {t:'RO[1:Gripper]=OFF ;',op:'grip',g:0},
+ {t:'WAIT .50(sec) ;',op:'wait',s:.5},
+ {t:'L P[4:Above place] 500mm/sec CNT50 Offset,PR[2] ;',op:'mv',k:'L',p:'P4',v:500,off:1},
+ {t:'R[1:Count]=R[1:Count]+1 ;',op:'inc'},
+ {t:'IF R[1:Count]<6,JMP LBL[10] ;',op:'if'},
+ {t:'J P[1:Home] 50% FINE ;',op:'mv',k:'J',p:'P1',v:50},
+ {t:'[END]',op:'end'}
+];
+document.getElementById('code').innerHTML=esc('/PROG PICK_PLACE\n/MN\n'+L.map((l,i)=>l.op==='end'?'/END':`${String(i+1).padStart(3,' ')}:  ${l.t}`).join('\n')+'\n\n/PROG CALC_OFFSET   (sets PR[2] from the count)\n/MN\n  1:  PR[2:Stack offset]=PR[2:Stack offset]-PR[2:Stack offset] ;   clear\n  2:  R[2:Column]=R[1:Count] MOD 3 ;\n  3:  R[3:Layer]=R[1:Count] DIV 3 ;\n  4:  PR[2,1:Stack offset]=R[2:Column]*60 ;   X: 60 mm per column\n  5:  PR[2,3:Stack offset]=R[3:Layer]*40 ;    Z: 40 mm per layer\n/END');
+
+/* ---------- Robot model ---------- */
+const S0={x:0,y:120},A=200,B=190,GRIP=50;
+function ik(w,ref){
+  const dx=w.x-S0.x,dy=w.y-S0.y;const d=Math.min(A+B-1,Math.max(Math.abs(A-B)+1,Math.hypot(dx,dy)));
+  const c2=Math.max(-1,Math.min(1,(d*d-A*A-B*B)/(2*A*B)));
+  const sol=[1,-1].map(sg=>{const a2=sg*Math.acos(c2);const a1=Math.atan2(dy,dx)-Math.atan2(B*Math.sin(a2),A+B*Math.cos(a2));return{a1,a2,ey:S0.y+A*Math.sin(a1)}});
+  return sol[0].ey>sol[1].ey?sol[0]:sol[1];
+}
+function fk(j){const e={x:S0.x+A*Math.cos(j.a1),y:S0.y+A*Math.sin(j.a1)};const w={x:e.x+B*Math.cos(j.a1+j.a2),y:e.y+B*Math.sin(j.a1+j.a2)};return{e,w,t:{x:w.x,y:w.y-GRIP}}}
+const W=t=>({x:t.x,y:t.y+GRIP});
+
+/* ---------- State ---------- */
+let J=ik(W(P.P1)),R1=0,PR2={x:0,y:0},RO1=0,DI101=1,pc=0,mode='stop',ovr=100,step=false;
+let act=null,placed=[],carry=false,feedT=0,endT=0,noWait=false,slip=false,drop=null,drops=0;
+const note=document.getElementById('note');
+const tcp=()=>fk(J).t;
+function seedMidUse(){R1=2;placed=[{x:220,y:0},{x:280,y:0}];pc=5;mode='run'}
+
+function startLine(){
+  const l=L[pc];
+  switch(l.op){
+    case 'set':pc++;return true;
+    case 'zero':R1=0;pc++;return true;
+    case 'inc':R1++;pc++;return true;
+    case 'calc':PR2={x:(R1%3)*60,y:Math.floor(R1/3)*40};pc++;return true;
+    case 'if':pc=R1<6?4:pc+1;return true;
+    case 'grip':
+      RO1=l.g;
+      if(l.g&&DI101&&Math.hypot(tcp().x-P.P3.x,tcp().y-P.P3.y)<3){carry=true;DI101=0;feedT=1.4}
+      if(!l.g&&carry){carry=false;const t=tcp();placed.push({x:t.x,y:t.y-40})}
+      pc++;return true;
+    case 'wait':if(noWait&&pc===9){slip=carry;pc++;return true}act={type:'wait',t:0,dur:l.s};return false;
+    case 'waitdi':if(DI101){pc++;return true}act={type:'waitdi'};return false;
+    case 'end':mode='done';endT=2.2;return false;
+    case 'mv':{
+      const base=P[l.p];const to={x:base.x+(l.off?PR2.x:0),y:base.y+(l.off?PR2.y:0)};
+      const from=tcp();const dist=Math.hypot(to.x-from.x,to.y-from.y);
+      const v=(l.k==='J'?1000*l.v/100:l.v)*ovr/100;
+      act={type:'mv',k:l.k,t:0,dur:Math.max(.12,dist/v),from,to,j0:{...J},j1:ik(W(to))};return false;}
+  }
+}
+function tick(dt){
+  if(feedT>0){feedT-=dt;if(feedT<=0)DI101=1}
+  if(drop){drop.v+=900*dt;drop.y-=drop.v*dt;if(drop.y<=0){drop=null;DI101=1;feedT=0}}
+  if(mode==='done'){endT-=dt;if(endT<=0){placed=[];R1=0;pc=0;mode='run'}return}
+  if(mode!=='run')return;
+  let guard=0;
+  while(!act&&mode==='run'&&guard++<30){
+    const before=pc;const instant=startLine();
+    if(instant&&step){mode='stop';step=false;return}
+    if(!instant)break;
+    if(pc===before)break;
+  }
+  if(!act)return;
+  if(act.type==='wait'){act.t+=dt;if(act.t>=act.dur)finish()}
+  else if(act.type==='waitdi'){if(DI101)finish()}
+  else if(act.type==='mv'){
+    act.t+=dt;const u=Math.min(1,act.t/act.dur);const e=u<.5?2*u*u:1-((-2*u+2)**2)/2;
+    if(act.k==='J')J={a1:act.j0.a1+(act.j1.a1-act.j0.a1)*e,a2:act.j0.a2+(act.j1.a2-act.j0.a2)*e};
+    else J=ik(W({x:act.from.x+(act.to.x-act.from.x)*e,y:act.from.y+(act.to.y-act.from.y)*e}));
+    if(slip&&carry&&u>.3){carry=false;slip=false;const t=tcp();drop={x:t.x,y:t.y-40,v:0};drops++;note.textContent='Part dropped: the robot lifted before the gripper closed. The count still went up.'}
+    if(u>=1)finish();
+  }
+}
+function finish(){act=null;pc++;if(step){mode='stop';step=false}}
+
+/* ---------- Drawing ---------- */
+const cell=document.getElementById('cell'),X=x=>x+420,Y=y=>420-y;
+function block(x,y,c){return `<rect x="${X(x-22)}" y="${Y(y+40)}" width="44" height="40" rx="3" fill="${c}" stroke="var(--ink)" stroke-width="2"/>`}
+function draw(){
+  const k=fk(J),t=k.t;let s='';
+  s+=`<rect x="0" y="${Y(0)}" width="880" height="50" fill="var(--line)"/>`;
+  s+=`<rect x="${X(-330)}" y="${Y(0)}" width="140" height="10" fill="var(--ink)"/><rect x="${X(-320)}" y="${Y(-2)}" width="8" height="46" fill="var(--ink)"/><rect x="${X(-206)}" y="${Y(-2)}" width="8" height="46" fill="var(--ink)"/>`;
+  s+=`<text x="${X(-260)}" y="${Y(-34)}" text-anchor="middle">Infeed</text>`;
+  s+=`<rect x="${X(-300)}" y="${Y(60)}" width="10" height="60" fill="${DI101?'var(--on)':'var(--mute)'}"/><text x="${X(-308)}" y="${Y(30)}" text-anchor="end">DI[101]</text>`;
+  s+=`<rect x="${X(180)}" y="${Y(0)}" width="200" height="10" fill="#8a6a3a"/><rect x="${X(190)}" y="${Y(-2)}" width="20" height="30" fill="#8a6a3a"/><rect x="${X(350)}" y="${Y(-2)}" width="20" height="30" fill="#8a6a3a"/><text x="${X(280)}" y="${Y(-34)}" text-anchor="middle">Pallet · 3 × 2</text>`;
+  if(DI101&&!drop)s+=block(-260,0,'#f28c28');
+  for(const b of placed)s+=block(b.x,b.y,'#3b82c4');
+  s+=`<rect x="${X(-52)}" y="${Y(120)}" width="104" height="120" rx="6" fill="#3c4247"/><rect x="${X(-62)}" y="${Y(10)}" width="124" height="14" rx="3" fill="#2a2f33"/>`;
+  s+=`<line x1="${X(S0.x)}" y1="${Y(S0.y)}" x2="${X(k.e.x)}" y2="${Y(k.e.y)}" stroke="#2a2f33" stroke-width="38" stroke-linecap="round"/><line x1="${X(S0.x)}" y1="${Y(S0.y)}" x2="${X(k.e.x)}" y2="${Y(k.e.y)}" stroke="#ffd100" stroke-width="32" stroke-linecap="round"/>`;
+  s+=`<line x1="${X(k.e.x)}" y1="${Y(k.e.y)}" x2="${X(k.w.x)}" y2="${Y(k.w.y)}" stroke="#2a2f33" stroke-width="30" stroke-linecap="round"/><line x1="${X(k.e.x)}" y1="${Y(k.e.y)}" x2="${X(k.w.x)}" y2="${Y(k.w.y)}" stroke="#ffd100" stroke-width="24" stroke-linecap="round"/>`;
+  s+=`<circle cx="${X(S0.x)}" cy="${Y(S0.y)}" r="22" fill="#2a2f33"/><circle cx="${X(S0.x)}" cy="${Y(S0.y)}" r="9" fill="#ffd100"/><circle cx="${X(k.e.x)}" cy="${Y(k.e.y)}" r="16" fill="#2a2f33"/><circle cx="${X(k.e.x)}" cy="${Y(k.e.y)}" r="6" fill="#ffd100"/>`;
+  const gx=X(k.w.x),gy=Y(k.w.y),f=RO1?24:32;
+  s+=`<rect x="${gx-9}" y="${gy}" width="18" height="${GRIP-20}" fill="#59636b"/><rect x="${gx-32}" y="${gy+GRIP-22}" width="64" height="8" rx="2" fill="#59636b"/>`;
+  s+=`<rect x="${gx-f-3}" y="${gy+GRIP-16}" width="7" height="36" fill="#2a2f33"/><rect x="${gx+f-4}" y="${gy+GRIP-16}" width="7" height="36" fill="#2a2f33"/>`;
+  if(carry)s+=block(t.x,t.y-40,'#f28c28');
+  if(drop)s+=block(drop.x,Math.max(0,drop.y),'#f28c28');
+  s+=`<circle cx="${X(t.x)}" cy="${Y(t.y)}" r="4" fill="var(--bad)"/>`;
+  cell.innerHTML=s;
+
+  const prog=document.getElementById('prog');
+  prog.innerHTML=L.map((l,i)=>`<div class="${i===pc?'cur':''}${noWait&&i===9?' del':''}"><i>${l.op==='end'?'':i+1}</i>${esc(l.t)}</div>`).join('');
+  const cur=prog.querySelector('.cur');if(cur&&draw.lastPc!==pc){const top=cur.offsetTop-prog.offsetTop;if(top<prog.scrollTop+20||top>prog.scrollTop+prog.clientHeight-40)prog.scrollTop=top-80}
+  draw.lastPc=pc;
+  const st=document.getElementById('st');
+  const m={run:['Running','st run'],stop:['Stopped','st'],hold:['Held','st hold'],done:['Cycle complete','st done']}[mode];st.textContent=m[0];st.className=m[1];
+  const regs=[['R[1] Count',R1,R1>0],['PR[2] X',PR2.x+' mm',0],['PR[2] Z',PR2.y+' mm',0],['RO[1] Gripper',RO1?'ON':'OFF',RO1],['DI[101] Part',DI101?'ON':'OFF',DI101],['Override',ovr+'%',0]];
+  document.getElementById('regs').innerHTML=regs.map(([a,b,on])=>`<div class="${on?'on':''}"><b>${a}</b><span>${b}</span></div>`).join('');
+}
+
+/* ---------- Controls ---------- */
+const bHold=document.getElementById('bHold');
+document.getElementById('bStart').addEventListener('click',()=>{if(mode==='done')return;step=false;mode='run';bHold.setAttribute('aria-pressed','false')});
+bHold.addEventListener('click',()=>{if(mode==='run'){mode='hold';bHold.setAttribute('aria-pressed','true')}else if(mode==='hold'){mode='run';bHold.setAttribute('aria-pressed','false')}});
+document.getElementById('bStep').addEventListener('click',()=>{if(mode==='done')return;step=true;mode='run';bHold.setAttribute('aria-pressed','false')});
+document.getElementById('bReset').addEventListener('click',()=>{note.textContent='';slip=false;drop=null;act=null;mode='stop';step=false;pc=0;R1=0;PR2={x:0,y:0};RO1=0;carry=false;placed=[];DI101=1;J=ik(W(P.P1));bHold.setAttribute('aria-pressed','false')});
+document.querySelectorAll('.ovr button').forEach(b=>b.addEventListener('click',()=>{ovr=+b.dataset.o;document.querySelectorAll('.ovr button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))}));
+
+const tWait=document.getElementById('tWait');
+tWait.addEventListener('click',()=>{noWait=!noWait;tWait.setAttribute('aria-pressed',String(noWait));tWait.textContent=noWait?'Put the WAIT back':'Remove the WAIT after the gripper closes';if(!noWait){slip=false;note.textContent='Fixed: WAIT .50 sec lets the gripper close before the robot lifts.'}else note.textContent='WAIT removed from line 10. Watch the next pick.';if(mode==='stop'||mode==='done'){}});
+window.simState=()=>({pc,R1,mode,drops,placed:placed.length});
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+seedMidUse();if(reduce)mode='stop';
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;tick(dt);draw();requestAnimationFrame(loop)}
+draw();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
